@@ -1,0 +1,121 @@
+/* Rubik Mono One, self-hosted. SIL Open Font License 1.1: see src/fonts/OFL.txt */
+@font-face {
+  font-family: "Rubik Mono One";
+  src: url("./fonts/RubikMonoOne-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Brand */
+  --bw-yellow: #ffd60a;
+  --bw-red: #e63946;
+  --bw-black: #000000;
+  --bw-white: #ffffff;
+
+  /* Roles */
+  --bw-bg: var(--bw-black);
+  --bw-fg: var(--bw-white);
+  --bw-accent: var(--bw-yellow);
+  --bw-buzzer: var(--bw-red);
+
+  /* Type */
+  --bw-font-display: "Rubik Mono One", "Arial Black", system-ui, sans-serif;
+  --bw-font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --bw-font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100dvh;
+  overscroll-behavior: none;
+  background: var(--bw-bg);
+  color: var(--bw-fg);
+  font-family: var(--bw-font-body);
+}
+
+input,
+select,
+textarea {
+  font-size: max(16px, 1rem);
+}
+
+#app {
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.screen {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  padding: 2rem 1.5rem;
+  text-align: center;
+}
+
+.brand {
+  margin: 0;
+  font-family: var(--bw-font-display);
+  font-weight: 400;
+  font-size: clamp(2.5rem, 10vw, 6rem);
+  line-height: 1;
+  color: var(--bw-accent);
+  letter-spacing: -0.02em;
+}
+
+.tag {
+  margin: 0;
+  font-family: var(--bw-font-mono);
+  font-size: 1.1rem;
+}
+
+.muted {
+  opacity: 0.7;
+  font-family: var(--bw-font-mono);
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.btn {
+  display: inline-block;
+  padding: 0.9rem 1.4rem;
+  border-radius: 0.6rem;
+  background: var(--bw-yellow);
+  color: var(--bw-black);
+  font-family: var(--bw-font-display);
+  font-size: 1rem;
+  text-decoration: none;
+  border: 3px solid var(--bw-yellow);
+}
+
+.btn-red {
+  background: var(--bw-red);
+  border-color: var(--bw-red);
+  color: var(--bw-white);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--bw-yellow);
+}
+
+.btn:focus-visible {
+  outline: 3px solid var(--bw-white);
+  outline-offset: 3px;
+}

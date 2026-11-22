@@ -6,3 +6,15 @@ An answer-first quiz party game. The host's computer shows the board; everyone e
 - **Play:** https://wittywitters.github.io/buzzworthy/ (once the first version ships)
 
 See [docs/DESIGN.md](docs/DESIGN.md) for how it works.
+
+## Develop
+
+Needs [Bun](https://bun.sh) 1.4.5 (`winget install Oven-sh.Bun`). No Node.js.
+
+```sh
+bun install          # install dependencies
+bun run dev          # dev server at http://localhost:5173/buzzworthy/
+bun run check        # typecheck, unit tests, production build
+```
+
+Pushing to `main` deploys `dist/` to GitHub Pages.
