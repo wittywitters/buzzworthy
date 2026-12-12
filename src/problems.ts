@@ -26,7 +26,7 @@ export function problemText(problem: Problem, code = ""): string {
     case "broker-unreachable":
       return "Can't reach the matchmaking server. Check your internet and try again.";
     case "peer-unreachable":
-      return "Couldn't reach the host. Try joining the same Wi-Fi as the host.";
+      return "Couldn't reach the host. Try again. If it still doesn't work, switch your phone between Wi-Fi and mobile data.";
     case "peer-not-found":
       return `Room ${code} not found. Check the code on the TV.`;
     case "unsupported":

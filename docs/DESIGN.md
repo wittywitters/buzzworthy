@@ -2,7 +2,7 @@
 
 Buzzworthy is a party quiz game. One computer (the **host**) shows a board of clues on a TV or laptop. Players join from their phones by scanning a QR code or typing a 4-letter room code, and each phone becomes a buzzer. Clues are written as answers, and players reply with the matching question.
 
-The rule that shapes everything here: **it costs nothing to run.** No paid servers, no paid hosting, no accounts.
+The rule that shapes everything here: **it costs nothing to run.** No paid servers, no paid hosting, no accounts for players or hosts. The one account is the owner's own Cloudflare one, for the optional relay.
 
 ## How it fits together
 
@@ -23,6 +23,9 @@ The rule that shapes everything here: **it costs nothing to run.** No paid serve
         │  and every rejoin goes through it   │
         ▼                                     ▼
   PeerJS public broker (0.peerjs.com, free) ◀─┘
+
+  With no direct way:  Host tab ◀──▶ Cloudflare TURN relay ◀──▶ Phone tab
+  Both get a password for it from our Cloudflare Worker first.
 ```
 
 - **Toolchain: Bun + TypeScript, no Node.** Bun 1.4.5 (pinned in `package.json` `packageManager` and in CI) is the package manager, script runner, typechecker (`bun check`) and unit-test runner (`bun test`). Vite 8 is the bundler and dev server, always run on the Bun runtime with `bun --bun vite` so it never falls back to Node. CI uses `oven-sh/setup-bun@v2` and has no `setup-node` step. Use `bun x`, not `bunx` (the Windows winget install of Bun has no `bunx.exe`).
@@ -34,11 +37,17 @@ The rule that shapes everything here: **it costs nothing to run.** No paid serve
 
 - **Library.** [PeerJS](https://peerjs.com) 1.5.5 wraps WebRTC. All PeerJS use sits behind one `Transport` interface (`src/net/transport.ts`) so game code never imports PeerJS.
 - **Broker.** The free public PeerJS broker introduces peers. It is needed for the **whole game**, not just setup: every new join and every phone rejoin (which on iOS happens on every screen lock) goes through it. The broker URL is a config value (`VITE_PEER_HOST`, `VITE_PEER_PORT`, `VITE_PEER_PATH`, `VITE_PEER_SECURE`) so we can switch to our own free PeerServer, and tests use a local one.
-- **ICE servers, set explicitly.** We pass `config.iceServers` ourselves instead of relying on PeerJS defaults, so a library update can't change behaviour silently. We use Google STUN plus PeerJS's free, best-effort TURN relay (`turn:eu-0.turn.peerjs.com:3478`, `turn:us-0.turn.peerjs.com:3478`). The relay helps on strict networks at no cost, but it's unsupported and sometimes down. When neither direct nor relay works, the phone says so plainly. We never run or pay for our own TURN.
+- **ICE servers, set explicitly.** We pass `config.iceServers` ourselves instead of relying on PeerJS defaults, so a library update can't change behaviour silently. They are Google STUN, plus the relay below when it's set up. When neither direct nor relay works, the phone says so plainly.
+- **Relay.** Direct connections fail for some phones, even on the host's own Wi-Fi, so the fallback is [Cloudflare's TURN service](https://developers.cloudflare.com/realtime/turn/), free for the first 1,000 GB a month. PeerJS's own free relay isn't an option: its servers have no DNS addresses any more.
+  - **Passwords.** Cloudflare's key has to stay on a server, so a small Cloudflare Worker (`worker/relay.js`) holds it and answers a `GET` with `{ iceServers }` for `RTCPeerConnection`. Each password lasts 8 hours, because the host keeps the one it got when the room opened for the whole game.
+  - **Who may ask.** The Worker answers only the site's origin, and localhost for development. That stops other websites, but a program can fake the Origin header, get a password and use the relay until it expires. So the life stays short: never over 12 hours.
+  - **In the site.** `src/net/iceServers.ts` asks the address in `VITE_ICE_URL` each time a host or phone is about to open its Peer. If that is unset, takes over 3 s, fails or makes no sense, the game carries on with STUN only. The reply is checked strictly, because `RTCPeerConnection` throws on a single bad entry.
+  - **Setup.** The Worker is one plain file that the owner pastes into Cloudflare's dashboard ([RELAY.md](RELAY.md)). Nothing in this repo deploys it. The deploy workflow passes the repository variable `VITE_ICE_URL` to the build.
 - **Connections.** Phones always call `peer.connect(hostId, { reliable: true, serialization: 'json' })`. PeerJS defaults to *unordered* channels and binarypack, and our "full state on every change" model needs ordered JSON. The host hangs up on any caller that doesn't ask for both.
 - **Timeouts.** PeerJS has none of its own, so we add them:
-  - Peer open > 10 s → "Can't reach the matchmaking server. Check your internet and try again."
-  - Phone data connection open > 12 s, or no `welcome` within 12 s of it opening → "Couldn't reach the host. Try joining the same Wi-Fi as the host."
+  - Relay password > 3 s → carry on with STUN only
+  - Peer open > 10 s after that → "Can't reach the matchmaking server. Check your internet and try again."
+  - Phone data connection open > 12 s, or no `welcome` within 12 s of it opening → "Couldn't reach the host. Try again. If it still doesn't work, switch your phone between Wi-Fi and mobile data."
   - `peer-unavailable` → "Room ABCD not found. Check the code on the TV."
 - **Staying registered.** The host listens for `peer.on('disconnected')` and calls `peer.reconnect()` with backoff. While disconnected it shows "New players can't join right now" (players already connected keep playing). A closed DataConnection is gone: rejoining always opens a new one, and creates a new Peer if the old one was destroyed.
 
@@ -128,16 +137,16 @@ The optional `state` fields say what this one phone should show:
 
 ## Testing
 
-- **Check command:** `bun install --frozen-lockfile && bun run check`, where `check` is `bun check && bun test && bun run build` (typecheck, unit tests, build). It never touches the public broker, so it can't fail because of someone else's server.
+- **Check command:** `bun install --frozen-lockfile && bun run check`, where `check` is `bun check && bun test && bun run build` (typecheck, unit tests, build). It never touches the public broker or Cloudflare, so it can't fail because of someone else's server.
 - **Unit tests** run with `bun test`. DOM tests use happy-dom through a preload (`happydom.ts` calling `GlobalRegistrator.register()`, listed under `[test] preload` in `bunfig.toml`; Bun 1.4.5 ignores `[test] environment`). Fake timers use `jest.useFakeTimers()` / `jest.advanceTimersByTime()` from `bun:test` (there's no async variant in 1.4.5, so flush promises by hand). Globals like `navigator.wakeLock` are stubbed with `Object.defineProperty` and removed in `afterEach`. PeerJS is replaced with `mock.module()` or the in-memory transport, since happy-dom has no WebRTC. Use the docs shipped in `node_modules/bun-types/docs`: the live bun.sh docs describe features newer than 1.4.5.
 - Tests cover the router and hash params, room codes, the storage wrapper, protocol parsing, board validation, clue arbitration and scoring, wagers, heartbeat timing (fake timers against an in-memory transport), and wake-lock requests (stubbed `navigator.wakeLock`).
-- **End-to-end tests** (Playwright 1.65.1 or later, `bun run e2e` = `bun x --bun playwright test`; always pass `--bun`, or the CLI's shebang picks up any Node on the PATH, such as the one preinstalled on GitHub's runners) start a **local PeerServer** (the `peer` package, run with `bun`) on localhost and the Vite dev server pointed at it. Give every test unique peer IDs so parallel workers don't collide. One host page and several phone pages run in separate browser contexts, so each has its own storage and `playerId`. This exercises the real PeerJS transport with no internet. CI runs `check` and `e2e` on every push, and a deploy waits for both. Test files are named `e2e/*.e2e.ts`, because `bun test` would also run `*.spec.ts` and `*.test.ts`.
+- **End-to-end tests** (Playwright 1.65.1 or later, `bun run e2e` = `bun x --bun playwright test`; always pass `--bun`, or the CLI's shebang picks up any Node on the PATH, such as the one preinstalled on GitHub's runners) start a **local PeerServer** (the `peer` package, run with `bun`) on localhost and the Vite dev server pointed at it. Give every test unique peer IDs so parallel workers don't collide. One host page and several phone pages run in separate browser contexts, so each has its own storage and `playerId`. This exercises the real PeerJS transport with no internet. `e2e/relay.e2e.ts` runs the real Worker code with Cloudflare faked; every other test runs with `VITE_ICE_URL` empty. CI runs `check` and `e2e` on every push, and a deploy waits for both. Test files are named `e2e/*.e2e.ts`, because `bun test` would also run `*.spec.ts` and `*.test.ts`.
 - **Smoke test** (`bun run smoke`, manual only, not in CI): one host and one phone against the real public broker, and a room that doesn't exist. It has its own config, `playwright.smoke.config.ts`, and its tests are named `e2e/*.smoke.ts`. The 'Phone reconnects and host resume' card adds a host reload that reclaims the room with its token.
 - The in-memory `Transport` fake is for unit tests only, where host and phone run in one process.
 
 ## Out of scope for v1
 
-Our own TURN relay, accounts, cloud-saved boards, spectators, more than 12 players, native apps, clock-synced buzz fairness.
+A TURN server we run ourselves, accounts, cloud-saved boards, spectators, more than 12 players, native apps, clock-synced buzz fairness.
 
 ## Prerequisite on the dev computer
 

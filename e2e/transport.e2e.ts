@@ -100,7 +100,7 @@ test("uses the local broker, our ICE servers and an ordered channel", async ({ n
   expect(await connect(phone, hostId)).toBe("connected");
   const asked = await phone.evaluate(() => (window as unknown as { asked: unknown[] }).asked);
   expect(asked.slice(-2)).toEqual([
-    ["stun:stun.l.google.com:19302", "turn:eu-0.turn.peerjs.com:3478", "turn:us-0.turn.peerjs.com:3478"],
+    ["stun:stun.l.google.com:19302"],
     { ordered: true, maxRetransmits: null },
   ]);
   expect(sockets).toEqual([`127.0.0.1:${process.env.E2E_PEER_PORT}`]);

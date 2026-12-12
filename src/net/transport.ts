@@ -14,7 +14,7 @@ export interface TransportOptions {
   id?: string;
   /** Proves that an ID is ours, so a reloaded host can take its old one back. Left out: a random one. */
   token?: string;
-  /** How long to wait for the broker. 10 s if left out. */
+  /** How long to wait for the broker, not counting up to 3 s to get the relay's password first. 10 s if left out. */
   openTimeoutMs?: number;
   /** How long `connect` waits for the other side. 12 s if left out. */
   connectTimeoutMs?: number;

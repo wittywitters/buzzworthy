@@ -41,6 +41,8 @@ export default defineConfig({
         VITE_PEER_PORT: peerPort,
         VITE_PEER_PATH: "/",
         VITE_PEER_SECURE: "false",
+        // Set to nothing, so a .env file or a shell variable can't send tests to the real relay.
+        VITE_ICE_URL: "",
       },
     },
   ],

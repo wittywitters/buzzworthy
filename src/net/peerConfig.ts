@@ -1,5 +1,4 @@
-// Where the PeerJS broker is and which ICE servers to use. No PeerJS import, so
-// it can be unit-tested.
+// Where the PeerJS broker is. No PeerJS import, so it can be unit-tested.
 
 export interface BrokerConfig {
   host: string;
@@ -31,16 +30,3 @@ export function brokerFromEnv(env: BrokerEnv): BrokerConfig {
     secure,
   };
 }
-
-/**
- * Set here and not left to PeerJS's defaults, so a library update can't change
- * them. The TURN relay is PeerJS's free one: best effort, with public credentials.
- */
-export const ICE_SERVERS: RTCIceServer[] = [
-  { urls: "stun:stun.l.google.com:19302" },
-  {
-    urls: ["turn:eu-0.turn.peerjs.com:3478", "turn:us-0.turn.peerjs.com:3478"],
-    username: "peerjs",
-    credential: "peerjsp",
-  },
-];
