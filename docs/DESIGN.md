@@ -35,7 +35,7 @@ The rule that shapes everything here: **it costs nothing to run.** No paid serve
 - **Library.** [PeerJS](https://peerjs.com) 1.5.5 wraps WebRTC. All PeerJS use sits behind one `Transport` interface (`src/net/transport.ts`) so game code never imports PeerJS.
 - **Broker.** The free public PeerJS broker introduces peers. It is needed for the **whole game**, not just setup: every new join and every phone rejoin (which on iOS happens on every screen lock) goes through it. The broker URL is a config value (`VITE_PEER_HOST`, `VITE_PEER_PORT`, `VITE_PEER_PATH`, `VITE_PEER_SECURE`) so we can switch to our own free PeerServer, and tests use a local one.
 - **ICE servers, set explicitly.** We pass `config.iceServers` ourselves instead of relying on PeerJS defaults, so a library update can't change behaviour silently. We use Google STUN plus PeerJS's free, best-effort TURN relay (`turn:eu-0.turn.peerjs.com:3478`, `turn:us-0.turn.peerjs.com:3478`). The relay helps on strict networks at no cost, but it's unsupported and sometimes down. When neither direct nor relay works, the phone says so plainly. We never run or pay for our own TURN.
-- **Connections.** Phones always call `peer.connect(hostId, { reliable: true, serialization: 'json' })`. PeerJS defaults to *unordered* channels and binarypack, and our "full state on every change" model needs ordered JSON.
+- **Connections.** Phones always call `peer.connect(hostId, { reliable: true, serialization: 'json' })`. PeerJS defaults to *unordered* channels and binarypack, and our "full state on every change" model needs ordered JSON. The host hangs up on any caller that doesn't ask for both.
 - **Timeouts.** PeerJS has none of its own, so we add them:
   - Peer open > 10 s → "Can't reach the matchmaking server. Check your internet and try again."
   - Phone data connection open > 12 s → "Couldn't reach the host. Try joining the same Wi-Fi as the host."
@@ -49,12 +49,12 @@ The rule that shapes everything here: **it costs nothing to run.** No paid serve
 - **Host token.** When a room is created, the host makes a random token and saves `{code, token}` in localStorage. It always creates its Peer with `new Peer(id, { token })`. The broker lets a client with the same token re-attach to an ID whose old socket hasn't timed out yet (up to ~90 s), which is exactly the host-reload case.
 - **ID taken:**
   - *New room:* pick a new code and try again.
-  - *Resuming a room:* never switch codes silently. Show "Reclaiming room ABCD…" and retry the same ID with backoff for up to 90 s (each retry is a new Peer, since `unavailable-id` destroys it). Only then offer "Start a new room".
+  - *Resuming a room:* never switch codes silently. Show "Reclaiming room ABCD…" and retry the same ID with backoff for up to 90 s (each retry is a new Peer, since `unavailable-id` destroys it). Only then offer "Start a new room". With PeerServer 1.0.2 (not checked on the public broker), a broker that still holds the old session accepts the token but never says so, so the first try times out. Giving up closes that socket, which frees the ID for the next try.
 - **Joining:** the TV shows a QR code (`qrcode` package) for `<origin><BASE_URL>#/play?room=ABCD`, plus the short site address and the code in big letters. `#/play` with no room shows a 4-letter code box, for people who'd rather type.
 - **Rooms aren't private.** Codes are guessable and the namespace is public. The host validates every message and ignores anything that doesn't parse. The host can kick a player from the lobby.
 - **Players:** at most 12. Names are 1–16 characters, trimmed. A duplicate name gets a number added ("Sam 2").
 - **Player identity:** on first join a phone makes a random `playerId` and keeps it with the name in storage. Rejoining with the same `playerId` gets the same seat and score back. If two tabs use the same `playerId`, the host keeps the newest connection and tells the old one `replaced`, which shows "Opened in another tab".
-- **Storage wrapper.** All localStorage use goes through a wrapper with try/catch and an in-memory fallback (Safari private tabs lose storage when closed; storage can be blocked).
+- **Storage wrapper.** All localStorage use goes through a wrapper with try/catch and an in-memory fallback (Safari private tabs lose storage when closed; storage can be blocked). Keys start with `buzzworthy:`, because all of an account's GitHub Pages sites share one origin.
 
 ## Staying connected (phones are unreliable)
 
@@ -70,9 +70,19 @@ iOS Safari suspends WebRTC and the broker socket when the screen locks or the us
 
 Every message is JSON with a `type` and a protocol version `v: 1`. Types and a validating parser live in `src/net/protocol.ts`, shared by host and phone. Anything that fails to parse is dropped.
 
-Phone → host: `hello {playerId, name}`, `buzz {clueId}`, `wager {clueId, amount}`, `response {clueId, text}`, `ping`.
+Phone → host: `hello {playerId, name}`, `buzz {clueId}`, `wager {clueId, amount}`, `response {clueId, text}`, `ping`, `pong`.
 
-Host → phone: `welcome {playerId, seat, score}`, `state {seq, phase, clueId?, buzzersOpen, lockedOutUntil?, yourScore, ...}`, `buzzResult {winnerId}`, `replaced`, `kicked`, `pong`.
+Host → phone: `welcome {playerId, seat, score}`, `state {seq, phase, clueId?, buzzersOpen, lockedOutUntil?, yourScore, answeringId?, alreadyTried?, wager?, respond?}`, `buzzResult {winnerId}`, `replaced`, `kicked`, `ping`, `pong`.
+
+The optional `state` fields say what this one phone should show:
+
+- `answeringId`: the `playerId` of whoever is replying. If it's the phone's own, it shows "You're up".
+- `alreadyTried`: this player has tried the current clue and can't buzz again.
+- `wager {category, max}`: ask for a wager from 0 to `max`.
+- `respond {category, msLeft}`: take a typed reply. It carries a duration because phone and host clocks can differ by minutes.
+- `lockedOutUntil`: this player is locked out for as long as the field is there. The host sends a new `state` without it when the lockout ends. It's on the host's clock, so the phone never compares it with its own.
+
+`ping` and `pong` go both ways, because host and phones each check on the other. Messages must stay under 16 kB, PeerJS's limit for JSON, so a whole board never goes to a phone.
 
 `state.seq` goes up by one with every change. A phone ignores any `state` with a `seq` lower than the last one it applied. The host sends each phone the full `state` it needs on every change, so a phone that missed messages is correct after one update.
 
@@ -100,7 +110,7 @@ Host → phone: `welcome {playerId, seat, score}`, `state {seq, phase, clueId?, 
 ## Boards
 
 - A board is a JSON file: `{ version: 1, title, rounds: [{ name, categories: [{ name, clues: [{ value, clue, response, wager? }] }] }], final?: { category, clue, response } }`. Up to 6 categories × 5 clues per round, any number of rounds (usually 2).
-- **Clue IDs** are derived by position: `r{round}-c{category}-{row}` (zero-based), for example `r0-c2-4`. They're not stored in the file.
+- **Clue IDs** are derived by position: `r{round}-c{category}-{row}` (zero-based), for example `r0-c2-4`. They're not stored in the file. The final clue has no grid position, so its ID is `final`.
 - Types and a validator (`src/boards/schema.ts`) give clear errors for bad files ("Round 1, category 3, clue 2 has no response").
 - The editor (`#/edit`) creates and edits boards, saves them in browser storage, calls `navigator.storage.persist()`, and imports or exports `.json` files. It says plainly that browser storage isn't a backup and keeps Export easy to find.
 - The repo ships a few original sample boards in `public/boards/`. The host picks one, or a board from the editor, before starting.
@@ -118,7 +128,7 @@ Host → phone: `welcome {playerId, seat, score}`, `state {seq, phase, clueId?, 
 - **Check command:** `bun install --frozen-lockfile && bun run check`, where `check` is `bun check && bun test && bun run build` (typecheck, unit tests, build). It never touches the public broker, so it can't fail because of someone else's server.
 - **Unit tests** run with `bun test`. DOM tests use happy-dom through a preload (`happydom.ts` calling `GlobalRegistrator.register()`, listed under `[test] preload` in `bunfig.toml`; Bun 1.4.5 ignores `[test] environment`). Fake timers use `jest.useFakeTimers()` / `jest.advanceTimersByTime()` from `bun:test` (there's no async variant in 1.4.5, so flush promises by hand). Globals like `navigator.wakeLock` are stubbed with `Object.defineProperty` and removed in `afterEach`. PeerJS is replaced with `mock.module()` or the in-memory transport, since happy-dom has no WebRTC. Use the docs shipped in `node_modules/bun-types/docs`: the live bun.sh docs describe features newer than 1.4.5.
 - Tests cover the router and hash params, room codes, the storage wrapper, protocol parsing, board validation, clue arbitration and scoring, wagers, heartbeat timing (fake timers against an in-memory transport), and wake-lock requests (stubbed `navigator.wakeLock`).
-- **End-to-end tests** (Playwright 1.65.1 or later, `bun run e2e` = `bun x --bun playwright test`; always pass `--bun`, or the CLI's shebang picks up any Node on the PATH, such as the one preinstalled on GitHub's runners) start a **local PeerServer** (the `peer` package, run with `bun`) on localhost and the Vite dev server pointed at it. Give every test unique peer IDs so parallel workers don't collide. One host page and several phone pages run in separate browser contexts, so each has its own storage and `playerId`. This exercises the real PeerJS transport with no internet. CI runs `check` and `e2e` on every push.
+- **End-to-end tests** (Playwright 1.65.1 or later, `bun run e2e` = `bun x --bun playwright test`; always pass `--bun`, or the CLI's shebang picks up any Node on the PATH, such as the one preinstalled on GitHub's runners) start a **local PeerServer** (the `peer` package, run with `bun`) on localhost and the Vite dev server pointed at it. Give every test unique peer IDs so parallel workers don't collide. One host page and several phone pages run in separate browser contexts, so each has its own storage and `playerId`. This exercises the real PeerJS transport with no internet. CI runs `check` and `e2e` on every push, and a deploy waits for both. Test files are named `e2e/*.e2e.ts`, because `bun test` would also run `*.spec.ts` and `*.test.ts`.
 - **Smoke test** (`bun run smoke`, manual only, not in CI): one host and one phone against the real public broker, including a host reload that reclaims the room with its token.
 - The in-memory `Transport` fake is for unit tests only, where host and phone run in one process.
 

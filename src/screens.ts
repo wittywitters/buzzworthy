@@ -1,3 +1,4 @@
+import { normalizeRoomCode } from "./net/roomCode";
 import { buildHash, type Route } from "./router";
 
 // Placeholder screens. Later cards replace each one with the real screen.
@@ -38,7 +39,7 @@ export function renderScreen(route: Route): HTMLElement {
     case "host":
       return screen("host", "Host", el("p", { text: "The host screen is coming soon." }));
     case "play": {
-      const room = route.params.room?.trim().toUpperCase();
+      const room = normalizeRoomCode(route.params.room ?? "");
       return screen(
         "play",
         "Play",

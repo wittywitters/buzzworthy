@@ -32,9 +32,23 @@ jobs:
         with:
           path: dist
 
+  e2e:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun x playwright install --with-deps chromium
+      # Starts its own PeerServer on localhost, so it needs no internet broker.
+      - run: bun run e2e
+
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: check
+    needs: [check, e2e]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

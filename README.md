@@ -15,6 +15,13 @@ Needs [Bun](https://bun.sh) 1.4.5 (`winget install Oven-sh.Bun`). No Node.js.
 bun install          # install dependencies
 bun run dev          # dev server at http://localhost:5173/buzzworthy/
 bun run check        # typecheck, unit tests, production build
+bun run e2e          # browser tests, with a local PeerServer
 ```
+
+Before the first `bun run e2e`, install its browser with `bun x playwright install chromium`.
+
+The PeerJS broker can be changed with `VITE_PEER_HOST`, `VITE_PEER_PORT`, `VITE_PEER_PATH` and `VITE_PEER_SECURE` (`false` for plain http) when building or running the dev server. Without them the site uses the free public one.
+
+Shared pieces: `src/net/` (messages, transport, room codes), `src/boards/schema.ts` (board files, clue IDs), `src/game/phase.ts` and `src/storage.ts`. Unit tests use `MemoryNetwork` from `src/net/memoryTransport.ts` in place of PeerJS.
 
 Pushing to `main` deploys `dist/` to GitHub Pages.
