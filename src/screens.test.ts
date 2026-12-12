@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { App } from "./app";
 import type { Screen } from "./dom";
+import { TEST_CLUE, TEST_CLUE_ID } from "./game/testClue";
 import { createRoom, type HostRoom } from "./host/room";
 import { MemoryNetwork } from "./net/memoryTransport";
+import type { Connection } from "./net/transport";
 import { currentRoute, parseHash } from "./router";
 import { createScreen } from "./screens";
 import { flush, hushErrors, memoryStore, testApp } from "./testing";
@@ -68,24 +70,24 @@ describe("routes", () => {
   });
 });
 
-describe("host screen", () => {
-  const code = () => document.querySelector(".code")?.textContent ?? "";
-  const players = () => [...document.querySelectorAll(".player-name")].map((node) => node.textContent);
+const code = () => document.querySelector(".code")?.textContent ?? "";
+const players = () => [...document.querySelectorAll(".player-name")].map((node) => node.textContent);
 
-  async function host(network = new MemoryNetwork()) {
-    show("#/host", testApp(network));
-    press("Create room");
+async function host(network = new MemoryNetwork()) {
+  show("#/host", testApp(network));
+  press("Create room");
+  await flush();
+  const join = async (name: string) => {
+    const phone = await network.open();
+    const connection = await phone.connect(`buzzworthy-v1-${code()}`);
+    connection.send({ v: 1, type: "hello", playerId: `id of ${name}`, name });
     await flush();
-    const join = async (name: string) => {
-      const phone = await network.open();
-      const connection = await phone.connect(`buzzworthy-v1-${code()}`);
-      connection.send({ v: 1, type: "hello", playerId: `id of ${name}`, name });
-      await flush();
-      return connection;
-    };
-    return { network, join };
-  }
+    return connection;
+  };
+  return { network, join };
+}
 
+describe("host screen", () => {
   test("shows the code, the address and a QR code", async () => {
     await host();
     expect(code()).toMatch(/^[A-Z]{4}$/);
@@ -130,6 +132,153 @@ describe("host screen", () => {
     show("#/");
     await flush();
     expect(network.peers.size).toBe(0);
+  });
+});
+
+describe("host screen: a clue", () => {
+  const enabled = () => [...document.querySelectorAll("button")].filter((button) => !button.disabled && !button.closest(".unseen")).map((button) => button.textContent);
+  const scores = () => [...document.querySelectorAll(".score")].map((node) => [...node.children].map((child) => child.textContent));
+  const buzz = async (phone: Connection) => {
+    phone.send({ v: 1, type: "buzz", clueId: "r0-c0-0" });
+    await flush();
+  };
+
+  test("runs the test clue from start to finish", async () => {
+    const { join } = await host();
+    const [sam, ana] = [await join("Sam"), await join("Ana")];
+
+    press("Play a test clue");
+    expect(document.querySelector(".clue-text")!.textContent).toBe(TEST_CLUE.clue);
+    expect(page()).not.toContain(TEST_CLUE.response);
+    expect(document.querySelector(".clue-room")!.textContent).toMatch(/^Room [A-Z]{4}$/);
+    expect(enabled()).toEqual(["Open buzzers", "Skip"]);
+    expect(scores()).toEqual([["Sam", "0"], ["Ana", "0"]]);
+
+    press("Open buzzers");
+    expect(page()).toContain("Buzzers are open!");
+    expect(enabled()).toEqual(["Skip"]);
+    await buzz(ana);
+    expect(document.querySelector(".winner")!.textContent).toBe("Ana");
+    expect(enabled()).toEqual(["Correct", "Incorrect", "Skip"]);
+
+    press("Incorrect");
+    expect(document.querySelector(".winner")).toBeNull();
+    expect(scores()).toEqual([["Sam", "0"], ["Ana", "-200"]]);
+    expect(enabled()).toEqual(["Skip"]);
+    await buzz(sam);
+    press("Correct");
+    expect(scores()).toEqual([["Sam", "200"], ["Ana", "-200"]]);
+    expect(page()).toContain(TEST_CLUE.response);
+    expect(enabled()).toEqual(["Play it again", "Back to lobby"]);
+
+    press("Play it again");
+    expect(enabled()).toEqual(["Open buzzers", "Skip"]);
+    press("Skip");
+    expect(scores()).toEqual([["Sam", "200"], ["Ana", "-200"]]);
+    press("Back to lobby");
+    expect(players()).toEqual(["Sam", "Ana"]);
+    expect(page()).toContain("Scan to join");
+  });
+
+  test("says when nobody is left to buzz", async () => {
+    const { join } = await host();
+    const [sam, ana] = [await join("Sam"), await join("Ana")];
+    press("Play a test clue");
+    press("Open buzzers");
+    await buzz(sam);
+    press("Incorrect");
+    expect(page()).toContain("Buzzers are open!");
+    ana.close();
+    await flush();
+    expect(page()).toContain("Everyone has had a try. Press Skip to finish.");
+  });
+});
+
+describe("phone screen: the buzzer", () => {
+  const buzzer = () => document.querySelector<HTMLButtonElement>(".buzzer");
+  const label = () => document.querySelector(".buzzer-label")?.textContent;
+  const send = async (event: Event) => {
+    buzzer()!.dispatchEvent(event);
+    await flush();
+  };
+  const pressDown = () => send(new PointerEvent("pointerdown", { bubbles: true }));
+
+  async function setUp() {
+    const network = new MemoryNetwork();
+    const room = await createRoom({ open: network.open, store: memoryStore(), newCode: () => "ABCD" });
+    show("#/play?room=ABCD", testApp(network));
+    await submit("Sam");
+    return { network, room };
+  }
+
+  async function open(room: HostRoom) {
+    room.startClue(TEST_CLUE_ID, TEST_CLUE);
+    room.openBuzzers();
+    await flush();
+  }
+
+  test("shows each state on one button that is never replaced", async () => {
+    const { room } = await setUp();
+    expect(buzzer()).toBeNull();
+    room.startClue(TEST_CLUE_ID, TEST_CLUE);
+    await flush();
+    const button = buzzer();
+    expect(label()).toBe("Wait");
+    await pressDown();
+    expect(label()).toBe("Too early");
+    room.openBuzzers();
+    await flush();
+    expect(label()).toBe("Too early");
+    await Bun.sleep(550);
+    expect(label()).toBe("Buzz!");
+    await pressDown();
+    expect(label()).toBe("You're up");
+    room.judge(false);
+    await flush();
+    expect(label()).toBe("Locked");
+    expect(document.querySelector(".me-score")!.textContent).toBe("-200");
+    room.skip();
+    await flush();
+    expect(label()).toBe("Wait");
+    expect(buzzer()).toBe(button);
+
+    room.backToLobby();
+    await flush();
+    expect(buzzer()).toBeNull();
+    expect(page()).toContain("You're in");
+  });
+
+  test("fires when the finger lands, or from a keyboard, but not when the finger lifts", async () => {
+    const { room } = await setUp();
+    await open(room);
+    await send(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    expect(room.clue!.phase).toBe("open");
+    await pressDown();
+    expect(room.clue!.phase).toBe("answering");
+    await open(room);
+    await send(new MouseEvent("click", { bubbles: true, detail: 0 }));
+    expect(room.clue!.phase).toBe("answering");
+  });
+
+  test("locks when someone else buzzes first", async () => {
+    const { network, room } = await setUp();
+    const ana = await (await network.open()).connect("buzzworthy-v1-ABCD");
+    ana.send({ v: 1, type: "hello", playerId: "ana", name: "Ana" });
+    await open(room);
+    ana.send({ v: 1, type: "buzz", clueId: "r0-c0-0" });
+    await flush();
+    expect(label()).toBe("Locked");
+    await pressDown();
+    expect(room.clue!.answeringId).toBe("ana");
+  });
+
+  test("goes back to the form when the host is lost", async () => {
+    const { room } = await setUp();
+    await open(room);
+    room.close();
+    await flush();
+    expect(buzzer()).toBeNull();
+    expect(errors()).toEqual(["Lost the connection to the host. Join again to get your place back."]);
   });
 });
 

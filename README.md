@@ -23,8 +23,8 @@ Before the first `bun run e2e`, install its browser with `bun x playwright insta
 
 The PeerJS broker can be changed with `VITE_PEER_HOST`, `VITE_PEER_PORT`, `VITE_PEER_PATH` and `VITE_PEER_SECURE` (`false` for plain http) when building or running the dev server. Without them the site uses the free public one.
 
-Screens: `src/host/` (the lobby on the TV) and `src/play/` (the phone). Each keeps its network side (`room.ts`, `session.ts`) apart from what it shows. A phone can only join a dev server it can reach, so to try one, run `bun run dev --host` and open the network address on both.
+Screens: `src/host/` (the lobby and the clue on the TV) and `src/play/` (joining and the buzzer on the phone). Each keeps its network side (`room.ts`, `session.ts`) apart from what it shows. A phone can only join a dev server it can reach, so to try one, run `bun run dev --host` and open the network address on both.
 
-Shared pieces: `src/net/` (messages, transport, room codes), `src/boards/schema.ts` (board files, clue IDs), `src/game/phase.ts` and `src/storage.ts`. Unit tests use `MemoryNetwork` from `src/net/memoryTransport.ts` in place of PeerJS.
+Shared pieces: `src/net/` (messages, transport, room codes), `src/boards/schema.ts` (board files, clue IDs), `src/game/` (the rules for a clue, and the game's phases) and `src/storage.ts`. Unit tests use `MemoryNetwork` from `src/net/memoryTransport.ts` in place of PeerJS.
 
 Pushing to `main` deploys `dist/` to GitHub Pages.

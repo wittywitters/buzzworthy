@@ -86,7 +86,7 @@ The optional `state` fields say what this one phone should show:
 
 `ping` and `pong` go both ways, because host and phones each check on the other. Messages must stay under 16 kB, PeerJS's limit for JSON, so a whole board never goes to a phone.
 
-`state.seq` goes up by one with every change. A phone ignores any `state` with a `seq` lower than the last one it applied. The host sends each phone the full `state` it needs on every change, so a phone that missed messages is correct after one update.
+`state.seq` goes up by one with every change. A phone ignores any `state` with a `seq` lower than the last one it applied. The host sends each phone the full `state` it needs on every change, so a phone that missed messages is correct after one update. It also sends one right after every `welcome`, so a phone that joins or comes back in the middle of a clue can play on. A `welcome` starts the phone's count again, because a restarted host counts from the beginning.
 
 ### Phases
 
@@ -95,9 +95,10 @@ The optional `state` fields say what this one phone should show:
 ## Buzzing and fairness
 
 - The host reads the clue aloud, then presses **Open buzzers**.
-- **The host decides "too early".** A buzz that arrives while buzzers are closed puts that player in a 0.5 s lockout, which is kept in the arbitration module and sent as `state.lockedOutUntil`. The phone may show "Too early" at once, but the host's record is what counts.
-- The **first valid `buzz` to arrive** after opening wins. Every other phone is told immediately and locks.
-- The host marks the reply **Correct** (adds the clue value) or **Incorrect** (subtracts it and reopens buzzers for players who haven't tried this clue). The host can also **Skip**, which closes the clue with no score change.
+- **The host decides "too early".** A buzz that arrives while buzzers are closed puts that player in a 0.5 s lockout, which is kept in the arbitration module and sent as `state.lockedOutUntil`. The phone may show "Too early" at once, but the host's record is what counts. So a phone also sends `buzz` while it thinks the buzzers are closed. Another early buzz that arrives during the lockout starts the 0.5 s over, though a phone stops sending once it knows it is locked out. A lockout that is still running when they open runs to its end.
+- The **first valid `buzz` to arrive** after opening wins. Every other phone is told immediately and locks. A buzz that loses the race isn't "too early": it's dropped, with no lockout.
+- The host marks the reply **Correct** (adds the clue value) or **Incorrect** (subtracts it and reopens buzzers for players who haven't tried this clue). The host can also **Skip**, which closes the clue with no score change. If everyone has tried, the TV says so and the host skips. If the player who is replying is removed, the buzzers open again with no score change.
+- The right reply appears on the TV only once the clue is over, because players can see that screen too.
 - **Who picks next:** the last player to answer correctly is "in control" and is highlighted on the TV. The host clicks the clue they call out. At the start, the host picks.
 - **Buzz input.** The buzz fires on `pointerdown`, not `click`, to avoid iOS's tap delay and so a firm press isn't slower than a quick tap. The buzzer has `touch-action: none`, `user-select: none` and `-webkit-touch-callout: none`.
 - Arrival order is fair enough on one Wi-Fi network (a few ms of jitter). Clock-sync fairness is a possible later improvement, not v1.

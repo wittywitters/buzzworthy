@@ -80,3 +80,20 @@ describe("names", () => {
     expect(roster.players).toHaveLength(2);
   });
 });
+
+describe("scores", () => {
+  test("go up and down, below zero too, and survive dropping out", () => {
+    const roster = rosterOf("Sam", "Ana");
+    roster.addScore("p1", 200);
+    roster.addScore("p0", -400);
+    roster.disconnect("p1");
+    roster.join("p1", "Ana");
+    expect(roster.players.map((player) => player.score)).toEqual([-400, 200]);
+  });
+
+  test("someone who isn't there is ignored", () => {
+    const roster = rosterOf("Sam");
+    roster.addScore("p9", 200);
+    expect(roster.players).toMatchObject([{ id: "p0", score: 0 }]);
+  });
+});

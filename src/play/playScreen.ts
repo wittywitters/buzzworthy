@@ -1,4 +1,5 @@
 // The phone: type a room code (unless the link had one), then a name, then you're in.
+// Once the host shows a clue, it's a buzzer.
 
 import type { App } from "../app";
 import { el, errorLine, heading, limitLength, type Screen, section } from "../dom";
@@ -6,6 +7,7 @@ import { NAME_MAX, parseName } from "../net/protocol";
 import { parseRoomCode, ROOM_CODE_LENGTH } from "../net/roomCode";
 import { problemText } from "../problems";
 import { replaceRoute } from "../router";
+import { type BuzzerView, buzzerView } from "./buzzer";
 import { loadPlayer, savePlayer } from "./player";
 import { PhoneSession, type SessionStatus } from "./session";
 
@@ -51,6 +53,8 @@ function codeScreen(typed: string): Screen {
 function joinScreen(app: App, code: string): Screen {
   const player = loadPlayer(app.store);
   let session: PhoneSession | null = null;
+  /** Set while the buzzer is on screen. */
+  let buzzer: BuzzerView | null = null;
   const element = section("play");
 
   function showForm(error?: string): void {
@@ -88,6 +92,14 @@ function joinScreen(app: App, code: string): Screen {
   }
 
   function showStatus(status: SessionStatus): void {
+    if (status.is === "joined" && status.state && status.state.phase !== "lobby") {
+      if (!buzzer) {
+        buzzer = buzzerView(player.id, () => session?.buzz());
+        element.replaceChildren(buzzer.element);
+      }
+      return buzzer.update(status.name, status.state);
+    }
+    buzzer = null;
     if (status.is === "ended") return showForm(problemText(status.why, code));
     if (status.is !== "joined") return;
     element.replaceChildren(

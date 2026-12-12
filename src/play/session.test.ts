@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { createRoom } from "../host/room";
 import { MemoryNetwork } from "../net/memoryTransport";
+import type { Message, State } from "../net/protocol";
 import { hostPeerId } from "../net/roomCode";
-import { CONNECT_TIMEOUT_MS } from "../net/transport";
+import { CONNECT_TIMEOUT_MS, type Connection } from "../net/transport";
 import { flush, hushErrors, memoryStore } from "../testing";
 import { loadPlayer, savePlayer } from "./player";
 import { PhoneSession, type SessionStatus } from "./session";
@@ -30,8 +31,10 @@ describe("PhoneSession", () => {
     await hostRoom(network);
     const [first, second] = [join(network), join(network, "Sam", "p2")];
     await flush();
-    expect(first.statuses).toEqual([{ is: "joined", name: "Sam", seat: 0, score: 0 }]);
-    expect(second.statuses).toEqual([{ is: "joined", name: "Sam 2", seat: 1, score: 0 }]);
+    // Once for the welcome, and again for the state that follows it.
+    const states = [null, expect.objectContaining({ phase: "lobby" })];
+    expect(first.statuses).toEqual(states.map((state) => ({ is: "joined", name: "Sam", seat: 0, score: 0, state })));
+    expect(second.statuses).toEqual(states.map((state) => ({ is: "joined", name: "Sam 2", seat: 1, score: 0, state })));
   });
 
   test("no such room, no broker", async () => {
@@ -80,8 +83,8 @@ describe("PhoneSession", () => {
     await flush();
     room.close();
     await flush();
-    expect(kicked.statuses.slice(1)).toEqual([{ is: "ended", why: "kicked" }]);
-    expect(left.statuses.slice(1)).toEqual([{ is: "ended", why: "lost" }]);
+    expect(kicked.statuses.slice(2)).toEqual([{ is: "ended", why: "kicked" }]);
+    expect(left.statuses.slice(2)).toEqual([{ is: "ended", why: "lost" }]);
   });
 
   test("a full room", async () => {
@@ -103,7 +106,7 @@ describe("PhoneSession", () => {
     late.session.leave();
     await flush();
     expect(early.statuses).toEqual([]);
-    expect(late.statuses).toHaveLength(1);
+    expect(late.statuses).toHaveLength(2);
     expect(room.players).toMatchObject([{ name: "Ana", connected: false }]);
     expect(network.peers.size).toBe(1);
   });
@@ -114,6 +117,85 @@ describe("PhoneSession", () => {
     new PhoneSession({ open, code: "ABCD", player: { id: "p1", name: "Sam" }, onStatus: (status) => statuses.push(status) });
     await flush();
     expect(statuses).toEqual([{ is: "ended", why: "unknown" }]);
+  });
+});
+
+describe("during a clue", () => {
+  /** A phone that has joined a host whose every message is written by the test. */
+  async function setUp() {
+    const network = new MemoryNetwork();
+    const host = await network.open({ id: hostPeerId("ABCD") });
+    const { session, statuses } = join(network);
+    const connection = await new Promise<Connection>((resolve) => host.onConnection(resolve));
+    const heard: unknown[] = [];
+    connection.onMessage((message) => heard.push(message));
+    const tell = async (message: object) => {
+      connection.send({ v: 1, ...message } as Message);
+      await flush();
+    };
+    const welcome = () => tell({ type: "welcome", playerId: "p1", name: "Sam", seat: 0, score: 0 });
+    const tellState = (fields: Partial<State>) => tell({ type: "state", seq: 1, phase: "open", clueId: "r0-c0-0", buzzersOpen: true, yourScore: 0, ...fields });
+    await flush();
+    await welcome();
+    heard.length = 0;
+    const status = () => statuses.at(-1) as Extract<SessionStatus, { is: "joined" }>;
+    /** Press the buzzer. Returns what the host hears. */
+    const press = async () => {
+      session.buzz();
+      await flush();
+      return heard.splice(0);
+    };
+    return { tell, tellState, welcome, status, press };
+  }
+
+  test("a state older than the last one is ignored", async () => {
+    const { tellState, status } = await setUp();
+    await tellState({ seq: 5, phase: "answering", buzzersOpen: false, answeringId: "p1", yourScore: 200 });
+    const latest = status();
+    expect(latest).toMatchObject({ score: 200, state: { seq: 5, phase: "answering" } });
+    await tellState({ seq: 4 });
+    expect(status()).toBe(latest);
+    await tellState({ seq: 6 });
+    expect(status()).toMatchObject({ score: 0, state: { seq: 6, phase: "open" } });
+  });
+
+  test("a new welcome starts the count again", async () => {
+    const { tellState, welcome, status } = await setUp();
+    await tellState({ seq: 50 });
+    await welcome();
+    expect(status().state).toBeNull();
+    await tellState({ seq: 1 });
+    expect(status().state).toMatchObject({ seq: 1 });
+  });
+
+  test("hearing who won locks the buzzer before the next state arrives", async () => {
+    const { tell, tellState, status, press } = await setUp();
+    await tell({ type: "buzzResult", winnerId: "p2" });
+    expect(status().state).toBeNull();
+    await tellState({ seq: 1 });
+    await tell({ type: "buzzResult", winnerId: "p2" });
+    expect(status().state).toMatchObject({ phase: "answering", buzzersOpen: false, answeringId: "p2" });
+    expect(await press()).toEqual([]);
+  });
+
+  test("a press is sent when it could win, or be too early", async () => {
+    const { tellState, press } = await setUp();
+    expect(await press()).toEqual([]);
+    const sent = [{ v: 1, type: "buzz", clueId: "r0-c0-0" }];
+    const presses: [Partial<State>, unknown[]][] = [
+      [{ phase: "open" }, sent],
+      [{ phase: "clue", buzzersOpen: false }, sent],
+      [{ phase: "clue", buzzersOpen: false, lockedOutUntil: 5 }, []],
+      [{ phase: "open", lockedOutUntil: 5 }, []],
+      [{ phase: "open", alreadyTried: true }, []],
+      [{ phase: "answering", buzzersOpen: false, answeringId: "p1" }, []],
+      [{ phase: "board", buzzersOpen: false, clueId: undefined }, []],
+      [{ phase: "lobby", buzzersOpen: false, clueId: undefined }, []],
+    ];
+    for (const [fields, heard] of presses) {
+      await tellState(fields);
+      expect([fields, await press()]).toEqual([fields, heard]);
+    }
   });
 });
 

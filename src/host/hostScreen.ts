@@ -1,11 +1,13 @@
-// The host's lobby, shown on the TV: "Create room", then how to join and who is in.
+// The host's screen, shown on the TV: "Create room", then how to join and who is in, then the clue.
 
 import { toString as qrToString } from "qrcode";
 import type { App } from "../app";
 import { el, errorLine, heading, type Screen, section } from "../dom";
+import { TEST_CLUE, TEST_CLUE_ID } from "../game/testClue";
 import { joinUrl, shortAddress } from "../joinLink";
 import { MAX_PLAYERS } from "../net/protocol";
 import { problemFrom, problemText } from "../problems";
+import { clueView, type ClueView } from "./clueScreen";
 import { createRoom, type HostRoom } from "./room";
 
 export function hostScreen(app: App): Screen {
@@ -29,12 +31,29 @@ export function hostScreen(app: App): Screen {
         // Moved to another screen meanwhile.
         if (gone) return created.close();
         room = created;
-        element.replaceChildren(lobby(created, app.siteUrl));
+        showRoom(created);
       },
       (error: unknown) => {
         if (!gone) showStart(problemText(problemFrom(error)));
       },
     );
+  }
+
+  /** The lobby, or the clue while there is one. */
+  function showRoom(room: HostRoom): void {
+    const lobby = lobbyView(room, app.siteUrl);
+    let clue: ClueView | null = null;
+    element.replaceChildren(lobby.element);
+    room.onChange = () => {
+      if (room.clue && !clue) {
+        clue = clueView(room);
+        element.replaceChildren(clue.element);
+      } else if (!room.clue && clue) {
+        clue = null;
+        element.replaceChildren(lobby.element);
+      }
+      (clue ?? lobby).update();
+    };
   }
 
   showStart();
@@ -47,7 +66,7 @@ export function hostScreen(app: App): Screen {
   };
 }
 
-function lobby(room: HostRoom, siteUrl: string): HTMLElement {
+function lobbyView(room: HostRoom, siteUrl: string): { element: HTMLElement; update: () => void } {
   const link = joinUrl(siteUrl, room.code);
   const qr = el("img", { className: "qr", alt: `QR code for joining room ${room.code}` });
   // The margin is the blank border scanners need.
@@ -58,6 +77,8 @@ function lobby(room: HostRoom, siteUrl: string): HTMLElement {
   const count = el("span", { className: "count" });
   const list = el("ul", { className: "players" });
   const empty = el("p", { className: "muted" }, "No one yet. Scan the code to join.");
+
+  const start = el("button", { className: "btn", type: "button", onclick: () => room.startClue(TEST_CLUE_ID, TEST_CLUE) }, "Play a test clue");
 
   function showPlayers(): void {
     const { players } = room;
@@ -78,10 +99,8 @@ function lobby(room: HostRoom, siteUrl: string): HTMLElement {
     );
   }
 
-  room.onChange = showPlayers;
   showPlayers();
-
-  return el(
+  const element = el(
     "div",
     { className: "lobby" },
     el(
@@ -92,6 +111,13 @@ function lobby(room: HostRoom, siteUrl: string): HTMLElement {
       el("p", { className: "join-how" }, "or go to ", el("strong", {}, shortAddress(siteUrl)), " and join room"),
       el("p", { className: "code" }, room.code),
     ),
-    el("div", { className: "roster" }, el("h2", { className: "roster-title" }, "Players ", count), empty, list),
+    el(
+      "div",
+      { className: "roster" },
+      el("div", { className: "roster-top" }, el("h2", { className: "roster-title" }, "Players ", count), start),
+      empty,
+      list,
+    ),
   );
+  return { element, update: showPlayers };
 }

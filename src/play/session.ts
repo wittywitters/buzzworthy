@@ -1,7 +1,7 @@
 // The phone's side of a room: finds the host, says hello, and stays connected
 // until something ends it. No DOM code.
 
-import { type HostMessage, parseHostMessage, PROTOCOL_VERSION } from "../net/protocol";
+import { type HostMessage, parseHostMessage, PROTOCOL_VERSION, type State } from "../net/protocol";
 import { hostPeerId } from "../net/roomCode";
 import { CONNECT_TIMEOUT_MS, type Connection, type OpenTransport, type Transport } from "../net/transport";
 import { type Problem, problemFrom } from "../problems";
@@ -9,8 +9,8 @@ import type { SavedPlayer } from "./player";
 
 export type SessionStatus =
   | { is: "joining" }
-  /** `name` is the one the host uses, like "Sam 2". */
-  | { is: "joined"; name: string; seat: number; score: number }
+  /** `name` is the one the host uses, like "Sam 2". `state` is the newest from the host, which follows right after joining. */
+  | { is: "joined"; name: string; seat: number; score: number; state: State | null }
   /** Over for good. Make a new session to try again. */
   | { is: "ended"; why: Problem };
 
@@ -26,6 +26,7 @@ export interface SessionOptions {
 export class PhoneSession {
   private status: SessionStatus = { is: "joining" };
   private transport: Transport | null = null;
+  private connection: Connection | null = null;
   private welcomeTimer: ReturnType<typeof setTimeout> | undefined;
   private left = false;
 
@@ -41,6 +42,15 @@ export class PhoneSession {
     this.hangUp();
   }
 
+  /**
+   * Buzz in. The host decides whether it's first, or too early, so this also
+   * sends while the buzzers are closed. Does nothing when it can't count.
+   */
+  buzz(): void {
+    const state = this.status.is === "joined" ? this.status.state : null;
+    if (state?.clueId && canBuzz(state)) this.connection?.send({ v: PROTOCOL_VERSION, type: "buzz", clueId: state.clueId });
+  }
+
   private get over(): boolean {
     return this.left || this.status.is === "ended";
   }
@@ -53,6 +63,7 @@ export class PhoneSession {
     const connection = await transport.connect(hostPeerId(code));
     // Left while connecting: hangUp has already closed it.
     if (this.over) return;
+    this.connection = connection;
     connection.onMessage((data) => {
       const message = parseHostMessage(data);
       if (message && !this.over) this.receive(message);
@@ -72,7 +83,20 @@ export class PhoneSession {
       case "welcome": {
         clearTimeout(this.welcomeTimer);
         const { name, seat, score } = message;
-        return this.setStatus({ is: "joined", name, seat, score });
+        // Forgets the last state: a host that was restarted counts `seq` from the start again.
+        return this.setStatus({ is: "joined", name, seat, score, state: null });
+      }
+      case "state": {
+        if (this.status.is !== "joined") return;
+        const { state } = this.status;
+        if (state && message.seq < state.seq) return;
+        return this.setStatus({ ...this.status, score: message.yourScore, state: message });
+      }
+      case "buzzResult": {
+        if (this.status.is !== "joined" || !this.status.state) return;
+        // A full state follows. This gets every phone there a little sooner.
+        const state: State = { ...this.status.state, phase: "answering", buzzersOpen: false, answeringId: message.winnerId };
+        return this.setStatus({ ...this.status, state });
       }
       case "full":
       case "kicked":
@@ -97,5 +121,11 @@ export class PhoneSession {
     clearTimeout(this.welcomeTimer);
     this.transport?.close();
     this.transport = null;
+    this.connection = null;
   }
+}
+
+/** Whether a press is worth sending. Also true before the buzzers open: the host has to hear about early ones. */
+function canBuzz({ phase, lockedOutUntil, alreadyTried }: State): boolean {
+  return (phase === "clue" || phase === "open") && lockedOutUntil === undefined && !alreadyTried;
 }

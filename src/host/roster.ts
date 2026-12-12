@@ -52,6 +52,12 @@ export class Roster {
     if (entry) this.entries.set(id, { ...entry, connected: false });
   }
 
+  /** Add points, or take them away if negative. */
+  addScore(id: string, points: number): void {
+    const entry = this.entries.get(id);
+    if (entry) this.entries.set(id, { ...entry, score: entry.score + points });
+  }
+
   remove(id: string): void {
     this.entries.delete(id);
   }
