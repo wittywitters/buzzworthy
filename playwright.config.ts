@@ -1,15 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
+import { freePort } from "./e2e/freePort";
 
 // End-to-end tests: real browsers, the real PeerJS transport, and a PeerServer
 // on this computer instead of the public one. Run with `bun run e2e`.
-
-/** A port nobody is using, so several checkouts can run their tests at once. */
-function freePort(): string {
-  const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
-  const { port } = probe;
-  probe.stop(true);
-  return String(port);
-}
 
 // Playwright loads this file again in every worker. Workers inherit the environment, so they see the same ports.
 const sitePort = (process.env.E2E_SITE_PORT ??= freePort());

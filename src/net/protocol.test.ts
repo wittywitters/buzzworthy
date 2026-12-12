@@ -26,12 +26,13 @@ const fullState: State = {
 };
 
 const hostMessages: HostMessage[] = [
-  { v: 1, type: "welcome", playerId: "p-1", seat: 0, score: -100 },
+  { v: 1, type: "welcome", playerId: "p-1", name: "Sam 2", seat: 0, score: -100 },
   smallState,
   fullState,
   { v: 1, type: "buzzResult", winnerId: "p-1" },
   { v: 1, type: "replaced" },
   { v: 1, type: "kicked" },
+  { v: 1, type: "full" },
   { v: 1, type: "ping" },
   { v: 1, type: "pong" },
 ];

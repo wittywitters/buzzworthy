@@ -119,3 +119,183 @@ textarea {
   outline: 3px solid var(--bw-white);
   outline-offset: 3px;
 }
+
+button {
+  cursor: pointer;
+}
+
+/* A display rule of ours would otherwise beat the hidden attribute. */
+[hidden] {
+  display: none !important;
+}
+
+.error {
+  margin: 0;
+  max-width: 34rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--bw-red);
+  border-radius: 0.6rem;
+  font-size: 1.1rem;
+}
+
+.link {
+  padding: 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--bw-fg);
+  font: inherit;
+  text-decoration: underline;
+}
+
+.link:focus-visible,
+.box:focus-visible,
+.remove:focus-visible {
+  outline: 3px solid var(--bw-white);
+  outline-offset: 3px;
+}
+
+/* Phone: room code and name */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  max-width: 24rem;
+}
+
+.label {
+  font-family: var(--bw-font-mono);
+  font-size: 1.1rem;
+}
+
+.box {
+  width: 100%;
+  padding: 0.9rem;
+  border: 3px solid var(--bw-accent);
+  border-radius: 0.6rem;
+  background: var(--bw-bg);
+  color: var(--bw-fg);
+  font-family: var(--bw-font-body);
+  font-size: 1.5rem;
+  text-align: center;
+}
+
+.box-code {
+  font-family: var(--bw-font-display);
+  font-size: 2.5rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.joined-name {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-family: var(--bw-font-display);
+  font-size: clamp(1.75rem, 8vw, 4rem);
+}
+
+/* Host: lobby */
+
+.lobby {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 2rem 4rem;
+  width: 100%;
+  max-width: 90rem;
+}
+
+.join {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.join-title,
+.roster-title {
+  margin: 0;
+  font-family: var(--bw-font-display);
+  font-weight: 400;
+  font-size: clamp(1.5rem, 2.5vw, 2.5rem);
+  color: var(--bw-accent);
+}
+
+.qr {
+  width: min(100%, 45vh);
+  aspect-ratio: 1;
+  border-radius: 0.6rem;
+  background: var(--bw-white);
+}
+
+.join-how {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(1rem, 1.5vw, 1.5rem);
+}
+
+.code {
+  /* Cancels the spacing after the last letter, which would push the code off centre. */
+  margin: 0 -0.08em 0 0;
+  font-family: var(--bw-font-display);
+  font-size: clamp(3.5rem, 8vw, 8rem);
+  line-height: 1;
+  letter-spacing: 0.08em;
+}
+
+.roster {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  text-align: left;
+}
+
+.count {
+  color: var(--bw-fg);
+  font-family: var(--bw-font-mono);
+  font-size: 0.7em;
+}
+
+/* Twelve rows fit on a 720-pixel-high screen. */
+.players {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.player {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.1rem 0.1rem 0.1rem 1rem;
+  border: 2px solid var(--bw-accent);
+  border-radius: 0.6rem;
+}
+
+.player-away {
+  border-style: dashed;
+  border-color: currentColor;
+  color: #9a9a9a;
+}
+
+.player-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.remove {
+  padding: 0.4rem 0.75rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: #2b2b2b;
+  color: var(--bw-white);
+  font: inherit;
+  font-size: 0.95rem;
+}

@@ -2,6 +2,7 @@
 // imports PeerJS.
 
 import { type DataConnection, Peer, type PeerError } from "peerjs";
+import { randomHex } from "../random";
 import { brokerFromEnv, ICE_SERVERS } from "./peerConfig";
 import type { Message } from "./protocol";
 import {
@@ -63,7 +64,8 @@ class PeerTransport implements Transport {
     peer.on("connection", (raw) => {
       // The caller picks these. Ours always asks for ordered JSON, so anything else isn't one of our phones.
       if (raw.serialization !== "json" || !raw.reliable) raw.close();
-      else raw.on("open", () => this.incoming.send(this.wrap(raw)));
+      // Once: Chromium sometimes says "open" twice, and two Connections on one channel would close each other.
+      else raw.once("open", () => this.incoming.send(this.wrap(raw)));
     });
   }
 
@@ -210,9 +212,4 @@ function fromPeerError(error: PeerError<string>): TransportError {
     default:
       return new TransportError("broker-unreachable", error.message);
   }
-}
-
-/** 32 random hex digits. Unlike crypto.randomUUID, this also works on plain http pages. */
-function randomHex(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

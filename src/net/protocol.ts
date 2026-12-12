@@ -10,6 +10,7 @@ import { type ClueId, isClueId } from "../boards/schema";
 import { isPhase, type Phase } from "../game/phase";
 
 export const PROTOCOL_VERSION = 1;
+export const MAX_PLAYERS = 12;
 export const NAME_MAX = 16;
 export const RESPONSE_MAX = 200;
 const PLAYER_ID_MAX = 64;
@@ -49,6 +50,8 @@ export type PhoneMessage = Hello | Buzz | Wager | TypedResponse | Ping | Pong;
 
 export interface Welcome extends Base<"welcome"> {
   playerId: string;
+  /** The name the host uses, which can differ from the one sent: a second Sam becomes "Sam 2". */
+  name: string;
   /** Counts from zero. */
   seat: number;
   score: number;
@@ -86,8 +89,10 @@ export interface BuzzResult extends Base<"buzzResult"> {
 /** The same player opened the game in a newer tab. */
 export type Replaced = Base<"replaced">;
 export type Kicked = Base<"kicked">;
+/** The answer to a hello when every seat is taken. */
+export type Full = Base<"full">;
 
-export type HostMessage = Welcome | State | BuzzResult | Replaced | Kicked | Ping | Pong;
+export type HostMessage = Welcome | State | BuzzResult | Replaced | Kicked | Full | Ping | Pong;
 
 export type Message = PhoneMessage | HostMessage;
 
@@ -133,7 +138,12 @@ const phoneFields: Fields<PhoneMessage> = {
 };
 
 const hostFields: Fields<HostMessage> = {
-  welcome: (raw) => ({ playerId: playerId(raw.playerId), seat: count(raw.seat), score: integer(raw.score) }),
+  welcome: (raw) => ({
+    playerId: playerId(raw.playerId),
+    name: parseName(raw.name) ?? fail(),
+    seat: count(raw.seat),
+    score: integer(raw.score),
+  }),
   state: (raw) => ({
     seq: count(raw.seq),
     phase: isPhase(raw.phase) ? raw.phase : fail(),
@@ -155,6 +165,7 @@ const hostFields: Fields<HostMessage> = {
   buzzResult: (raw) => ({ winnerId: playerId(raw.winnerId) }),
   replaced: none,
   kicked: none,
+  full: none,
   ping: none,
   pong: none,
 };

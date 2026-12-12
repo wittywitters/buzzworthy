@@ -14,5 +14,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "e2e", "happydom.ts", "playwright.config.ts", "vite.config.ts"]
+  "include": ["src", "e2e", "happydom.ts", "playwright.config.ts", "playwright.smoke.config.ts", "vite.config.ts"]
 }

@@ -1,6 +1,6 @@
 // The real PeerJS transport, between separate browser contexts, through the
-// local PeerServer. There is no screen for this yet, so the tests load the
-// transport from the dev server and drive it from inside each page.
+// local PeerServer. These tests need no screen: they load the transport from
+// the dev server and drive it from inside each page.
 import type { Page } from "@playwright/test";
 import type { Message } from "../src/net/protocol";
 import type { Connection, Transport, TransportOptions } from "../src/net/transport";
@@ -69,7 +69,7 @@ test("a message crosses between two browser contexts", async ({ newPlayer, uniqu
   await send(phone, hello);
   await expect.poll(() => log(host)).toEqual([hello]);
 
-  const welcome: Message = { v: 1, type: "welcome", playerId: "p-1", seat: 0, score: 0 };
+  const welcome: Message = { v: 1, type: "welcome", playerId: "p-1", name: "Sam 🐝", seat: 0, score: 0 };
   await send(host, welcome);
   await expect.poll(() => log(phone)).toEqual([welcome]);
 });
@@ -125,6 +125,29 @@ test("a last message arrives before the connection closes", async ({ newPlayer, 
   });
   await expect.poll(() => log(phone)).toEqual([{ v: 1, type: "kicked" }, "closed"]);
   expect(await log(host)).toEqual(["closed"]);
+});
+
+test("a channel that opens twice is one connection", async ({ newPlayer, uniqueId }) => {
+  const hostId = uniqueId("host");
+  const [host, phone] = await Promise.all([newPlayer(), newPlayer()]);
+  // Chromium does this now and then, to the side that was called.
+  await host.evaluate(() => {
+    window.RTCPeerConnection = class extends RTCPeerConnection {
+      constructor(config?: RTCConfiguration) {
+        super(config);
+        this.addEventListener("datachannel", ({ channel }) => {
+          channel.addEventListener("open", () => channel.dispatchEvent(new Event("open")), { once: true });
+        });
+      }
+    };
+  });
+  await open(host, { id: hostId });
+  await host.evaluate(() => void window.peer.onConnection(() => window.log.push("connection")));
+  await open(phone, {});
+  expect(await connect(phone, hostId)).toBe("connected");
+  await send(phone, { v: 1, type: "ping" });
+  await expect.poll(() => log(host)).toContainEqual({ v: 1, type: "ping" });
+  expect((await log(host)).filter((entry) => entry === "connection")).toHaveLength(1);
 });
 
 test("says when an ID is taken or a peer is missing", async ({ newPlayer, uniqueId }) => {
