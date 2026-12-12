@@ -3,7 +3,8 @@
 
 import { type DataConnection, Peer, type PeerError } from "peerjs";
 import { randomHex } from "../random";
-import { brokerFromEnv, ICE_SERVERS } from "./peerConfig";
+import { loadIceServers } from "./iceServers";
+import { brokerFromEnv } from "./peerConfig";
 import type { Message } from "./protocol";
 import {
   BaseConnection,
@@ -14,6 +15,7 @@ import {
   type OpenTransport,
   type Transport,
   TransportError,
+  type TransportOptions,
   type Unsubscribe,
 } from "./transport";
 
@@ -21,10 +23,14 @@ import {
 const FLUSH_MS = 1_000;
 
 /** Register with the broker. Rejects with a TransportError, after which nothing is left running. */
-export const openPeerTransport: OpenTransport = (options = {}) =>
+export const openPeerTransport: OpenTransport = async (options = {}) =>
+  // Asked for first: once the Peer registers, a phone can call, and that connection needs them.
+  openPeer(options, await loadIceServers(import.meta.env.VITE_ICE_URL));
+
+const openPeer = (options: TransportOptions, iceServers: RTCIceServer[]): Promise<Transport> =>
   new Promise((resolve, reject) => {
     const { id = `buzzworthy-peer-${randomHex()}`, token = randomHex(), openTimeoutMs = OPEN_TIMEOUT_MS } = options;
-    const peer = new Peer(id, { ...brokerFromEnv(import.meta.env), token, config: { iceServers: ICE_SERVERS } });
+    const peer = new Peer(id, { ...brokerFromEnv(import.meta.env), token, config: { iceServers } });
 
     const stop = () => {
       clearTimeout(timer);

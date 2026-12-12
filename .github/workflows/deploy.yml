@@ -25,6 +25,10 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run check
+        env:
+          # The relay helper's address (docs/RELAY.md). Empty until it's set, and the site works without it.
+          # Only on this step: the e2e job must not reach the real relay.
+          VITE_ICE_URL: ${{ vars.VITE_ICE_URL }}
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/configure-pages@v6
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { brokerFromEnv, ICE_SERVERS } from "./peerConfig";
+import { brokerFromEnv } from "./peerConfig";
 
 describe("brokerFromEnv", () => {
   test("uses the public broker when nothing is set", () => {
@@ -21,12 +21,4 @@ describe("brokerFromEnv", () => {
   test.each(["abc", "0", "70000", "90.5"])("refuses port %p", (VITE_PEER_PORT) => {
     expect(() => brokerFromEnv({ VITE_PEER_PORT })).toThrow("VITE_PEER_PORT");
   });
-});
-
-test("ICE servers are Google STUN plus the PeerJS TURN relay", () => {
-  expect(ICE_SERVERS.flatMap((server) => server.urls)).toEqual([
-    "stun:stun.l.google.com:19302",
-    "turn:eu-0.turn.peerjs.com:3478",
-    "turn:us-0.turn.peerjs.com:3478",
-  ]);
 });

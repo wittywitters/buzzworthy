@@ -147,7 +147,7 @@ test.describe("when joining fails", () => {
     await phone.clock.fastForward(8_000);
     await expect(phone.getByText("Joining…")).toBeVisible();
     await phone.clock.fastForward(4_000);
-    await expect(phone.getByRole("alert")).toHaveText("Couldn't reach the host. Try joining the same Wi-Fi as the host.");
+    await expect(phone.getByRole("alert")).toHaveText("Couldn't reach the host. Try again. If it still doesn't work, switch your phone between Wi-Fi and mobile data.");
     await expect(host.getByText("0 of 12")).toBeVisible();
   });
 });
